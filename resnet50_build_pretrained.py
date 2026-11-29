@@ -8,8 +8,9 @@ from tensorflow.keras.applications import ResNet50, Xception
 
 
 def build_pretrained_model(architecture, techniques, input_shape=(224, 224, 3),
-                           dense_units=256, dropout_rate=0.5, dropout_rate_dense=0.6,
-                           l1_reg=0.01, l2_reg=0.01, trainable_base=False):
+                           num_classes=3, dense_units=256, dropout_rate=0.5,
+                           dropout_rate_dense=0.6, l1_reg=0.01, l2_reg=0.01,
+                           trainable_base=False, loss_type='sparse_categorical_crossentropy'):
     """
     Construye un modelo con Transfer Learning usando arquitecturas preentrenadas.
     
@@ -28,6 +29,9 @@ def build_pretrained_model(architecture, techniques, input_shape=(224, 224, 3),
     input_shape : tuple
         Shape de entrada de las imágenes (height, width, channels)
         Para ResNet50 y Xception se recomienda (224, 224, 3) o mayor
+
+    num_classes : int
+        Número de clases a predecir (default: 3)
         
     dense_units : int
         Unidades en la capa densa del clasificador (default: 256)
@@ -48,6 +52,10 @@ def build_pretrained_model(architecture, techniques, input_shape=(224, 224, 3),
         Si True, permite entrenar la base preentrenada (Fine-tuning)
         Si False, congela la base (Transfer Learning)
         (default: False)
+
+    loss_type : str
+        Función de pérdida: 'sparse_categorical_crossentropy' (etiquetas enteras 0, 1, 2)
+        o 'categorical_crossentropy' (etiquetas one-hot [1, 0, 0])
     
     Returns:
     --------
@@ -98,7 +106,7 @@ def build_pretrained_model(architecture, techniques, input_shape=(224, 224, 3),
     # Crear nombre del modelo
     tech_str = '_'.join([t.upper() for t in techniques]) if techniques else 'BASE'
     mode_str = 'FT' if trainable_base else 'TL'  # FT=Fine-Tuning, TL=Transfer-Learning
-    model_name = f'{model_name_prefix}_{mode_str}_{tech_str}_Smile'
+    model_name = f'{model_name_prefix}_{mode_str}_{tech_str}'
     
     # ===== CONSTRUIR MODELO =====
     model = models.Sequential(name=model_name)
@@ -130,20 +138,25 @@ def build_pretrained_model(architecture, techniques, input_shape=(224, 224, 3),
     if use_dropout:
         model.add(layers.Dropout(dropout_rate_dense))
     
-    # Capa de salida (clasificación binaria)
-    model.add(layers.Dense(1, activation='sigmoid'))
+    # Capa de salida (clasificación multiclase)
+    if num_classes == 2:
+        model.add(layers.Dense(1, activation='sigmoid'))
+        selected_loss = 'binary_crossentropy'
+    else:
+        model.add(layers.Dense(num_classes, activation='softmax'))
+        selected_loss = loss_type
     
     # Compilación
     model.compile(
         optimizer=optimizers.Adam(learning_rate=0.0001),  # LR más bajo para fine-tuning
-        loss='binary_crossentropy',
+        loss=selected_loss,
         metrics=['accuracy']
     )
     
     return model
 
 
-def unfreeze_model(model, layers_to_unfreeze=20):
+def unfreeze_model(model, layers_to_unfreeze=20, loss_type='sparse_categorical_crossentropy'):
     """
     Descongela las últimas capas de un modelo para Fine-Tuning.
     
@@ -155,6 +168,10 @@ def unfreeze_model(model, layers_to_unfreeze=20):
     layers_to_unfreeze : int
         Número de capas a descongelar desde el final de la base
         (default: 20)
+
+    loss_type : str
+        Función de pérdida acorde al modelo original
+        (default: 'sparse_categorical_crossentropy')
     
     Returns:
     --------
@@ -164,7 +181,7 @@ def unfreeze_model(model, layers_to_unfreeze=20):
     # Obtener la base preentrenada (primera capa del Sequential)
     base_model = model.layers[0]
     
-    # Congelar todas las capas primero
+    # Descongelar la base
     base_model.trainable = True
     
     # Congelar todas excepto las últimas 'layers_to_unfreeze'
@@ -174,7 +191,7 @@ def unfreeze_model(model, layers_to_unfreeze=20):
     # Recompilar con learning rate más bajo para fine-tuning
     model.compile(
         optimizer=optimizers.Adam(learning_rate=0.00001),  # LR 10x más bajo
-        loss='binary_crossentropy',
+        loss=loss_type,
         metrics=['accuracy']
     )
     
