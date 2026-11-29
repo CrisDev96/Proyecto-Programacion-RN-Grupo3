@@ -13,6 +13,7 @@ import numpy as np
 def train_pretrained_model(model, techniques, X_train, y_train, X_val, y_val,
                            epochs=20, batch_size=32, verbose=1,
                            da_params=None, es_params=None,
+                           class_names=None,
                            auto_plot=True, auto_evaluate=True):
     """
     Entrena un modelo preentrenado con gráficos y evaluación automática.
@@ -43,24 +44,13 @@ def train_pretrained_model(model, techniques, X_train, y_train, X_val, y_val,
         Nivel de verbosidad (default: 1)
         
     da_params : dict, optional
-        Parámetros para Data Augmentation. Si None, usa defaults:
-        {
-            'rotation_range': 20,
-            'width_shift_range': 0.2,
-            'height_shift_range': 0.2,
-            'horizontal_flip': True,
-            'zoom_range': 0.2,
-            'fill_mode': 'nearest'
-        }
+        Parámetros para Data Augmentation.
         
     es_params : dict, optional
-        Parámetros para Early Stopping. Si None, usa defaults:
-        {
-            'monitor': 'val_loss',
-            'patience': 5,
-            'restore_best_weights': True,
-            'verbose': 1
-        }
+        Parámetros para Early Stopping.
+
+    class_names : list, optional
+        Nombres de las clases para el reporte (ej. ['Clase 0', 'Clase 1', 'Clase 2'])
         
     auto_plot : bool
         Si True, genera gráficos automáticamente (default: True)
@@ -145,14 +135,12 @@ def train_pretrained_model(model, techniques, X_train, y_train, X_val, y_val,
     # ═══════════════════════════════════════════════════════════════════
     
     if auto_plot:
-        # Extraer métricas
         acc = history.history['accuracy']
         val_acc = history.history['val_accuracy']
         loss = history.history['loss']
         val_loss = history.history['val_loss']
         epochs_range = range(len(acc))
         
-        # Crear gráficas
         plt.figure(figsize=(14, 5))
         
         # Subplot 1: Accuracy
@@ -183,24 +171,31 @@ def train_pretrained_model(model, techniques, X_train, y_train, X_val, y_val,
     # ═══════════════════════════════════════════════════════════════════
     
     if auto_evaluate:
-        # Predicciones
+        # Convertir y_val si viene en formato one-hot encoding
+        y_val_true = np.argmax(y_val, axis=1) if y_val.ndim > 1 else y_val
+        
+        # Predicciones (soporta salida sigmoid binaria o softmax multiclase)
         y_val_pred_prob = model.predict(X_val, verbose=0)
-        y_val_pred = (y_val_pred_prob > 0.5).astype(int).flatten()
+        if y_val_pred_prob.shape[-1] == 1:
+            y_val_pred = (y_val_pred_prob > 0.5).astype(int).flatten()
+        else:
+            y_val_pred = np.argmax(y_val_pred_prob, axis=1)
+        
+        # Nombres de clases por defecto si no se pasan
+        num_classes = len(np.unique(y_val_true))
+        if class_names is None:
+            class_names = [f'Clase {i}' for i in range(num_classes)]
         
         # Reporte de clasificación
         print("\n" + "="*70)
         print(f"REPORTE DE CLASIFICACIÓN - {model.name}")
         print("="*70)
-        print(classification_report(y_val, y_val_pred, target_names=['Non-Smile', 'Smile']))
+        print(classification_report(y_val_true, y_val_pred, target_names=class_names, zero_division=0))
         
         # Matriz de confusión
-        cm = confusion_matrix(y_val, y_val_pred)
+        cm = confusion_matrix(y_val_true, y_val_pred)
         print("\nMATRIZ DE CONFUSIÓN:")
         print(cm)
-        print(f"\nVerdaderos Negativos (Non-Smile correctos): {cm[0,0]}")
-        print(f"Falsos Positivos (Non-Smile predichos como Smile): {cm[0,1]}")
-        print(f"Falsos Negativos (Smile predichos como Non-Smile): {cm[1,0]}")
-        print(f"Verdaderos Positivos (Smile correctos): {cm[1,1]}")
         
         # Métricas finales
         acc = history.history['accuracy']
